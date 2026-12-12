@@ -1,10 +1,13 @@
 #include "vbe.hpp"
+#include "idt.hpp"
+#include "pic.hpp"
+#include "isr.hpp"
+#include "pit.hpp"
 
 typedef unsigned char  uint8_t;
 typedef unsigned short uint16_t;
 typedef unsigned int uint32_t;
 
-//如果他能跑就管住手
 extern "C" void kernel_main()
 {
     extern unsigned int __bss_start;
@@ -17,14 +20,40 @@ extern "C" void kernel_main()
     }
 
     vbe::init();
-
-    vbe::draw::clear(COLOR_GRAY);
-    vbe::draw::rect_fill(100 , 100 , 100 , 100 , COLOR_RED);
-
+    vbe::draw::clear(COLOR_DGRAY);
+    vbe::draw::rect_fill(0, 0, 100, 100, COLOR_RED);
     vbe::flush();
+
+    idt::init();
+    pic::remap(0x20, 0x28);
+    pic::unmask(0);
+    isr::init();
+    pit::init(30);
+    isr::add_handler(0, pit::on_irq);
+
+    asm volatile("sti");
+
+    uint32_t last = pit::ticks();
 
     while (true)
     {
+        uint32_t now = pit::ticks();
+
+        if (now != last)
+        {
+            last = now;
+
+            for (int y = 0; y < SCREEN_HEIGHT; y++)  //渐变
+            {
+                uint32_t r = (y * 255 / SCREEN_HEIGHT + now) & 0xFF;
+                uint32_t g = ((y * 2) + (now / 2)) & 0xFF;
+                uint32_t b = 255 - ((y + (now / 2)) & 0xFF);
+                vbe::draw::hline(0, y, SCREEN_WIDTH, RGB(r, g, b));
+            }
+            vbe::wait_vsync();
+            vbe::flush();
+        }
+
         asm volatile("hlt");
     }
 }

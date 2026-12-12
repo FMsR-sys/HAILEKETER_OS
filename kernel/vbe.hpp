@@ -18,15 +18,18 @@
 #define COLOR_GRAY   RGB(128 , 128 , 128)   // 浅灰
 #define COLOR_DGRAY  RGB(64 , 64 , 64)      // 深灰
 #define COLOR_BLACK  RGB(0 , 0 , 0)
+#define COLOR_WHITE  RGB(255 , 255 , 255)
 
 typedef unsigned char  uint8_t;
 typedef unsigned short uint16_t;
-typedef unsigned int uint32_t;
+typedef unsigned int   uint32_t;
+typedef unsigned long long uint64_t;
 
 namespace vbe
 {
     void init();
     void flush();  //后台缓冲复制到显存，刷新
+    void wait_vsync();
 
     namespace draw
     {

@@ -1,4 +1,5 @@
 #include "vbe.hpp"
+#include "io.hpp"
 
 static uint32_t* buffer = nullptr;  // 显存起始（32bpp：一个 uint32_t 一个像素）
 static uint32_t  pitch  = 0;        // 每行字节数
@@ -245,4 +246,12 @@ void vbe::draw::clear(uint32_t color)
                  : "+D"(dst), "+c"(count)
                  : "a"(color)
                  : "memory");
+}
+
+void vbe::wait_vsync()
+{
+    uint32_t timeout = 50000000;
+
+    uint8_t cur = io::read_uint8(0x3DA) & 0x08;
+    while (((io::read_uint8(0x3DA) & 0x08) == cur) && --timeout) {}
 }

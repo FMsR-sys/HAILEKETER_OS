@@ -5,12 +5,17 @@ rm -f log.txt
 
 export PATH=$PATH:/c/i686-elf-tools-windows/bin
 
-i686-elf-g++ -ffreestanding -m32 -c ./kernel/kernel.cpp -o ./build/kernel.o -O0 -fno-pie -fno-exceptions -fno-rtti
-i686-elf-g++ -ffreestanding -m32 -c ./kernel/vbe.cpp -o ./build/vbe.o -O0 -fno-pie -fno-exceptions -fno-rtti
-i686-elf-g++ -ffreestanding -m32 -c ./kernel/io.cpp -o ./build/io.o -O0 -fno-pie -fno-exceptions -fno-rtti
-i686-elf-g++ -ffreestanding -m32 -c ./kernel/pic.cpp -o ./build/pic.o -O0 -fno-pie -fno-exceptions -fno-rtti
+nasm -I ./kernel/ -f elf32 ./kernel/isr.asm -o ./build/isr_.o
 
-i686-elf-ld -T ./kernel/linker.ld ./build/kernel.o ./build/vbe.o ./build/io.o ./build/pic.o -o ./build/kernel.elf
+i686-elf-g++ -ffreestanding -m32 -c ./kernel/kernel.cpp -o ./build/kernel.o -O2 -fno-pie -fno-exceptions -fno-rtti
+i686-elf-g++ -ffreestanding -m32 -c ./kernel/vbe.cpp -o ./build/vbe.o -O2 -fno-pie -fno-exceptions -fno-rtti
+i686-elf-g++ -ffreestanding -m32 -c ./kernel/io.cpp -o ./build/io.o -O2 -fno-pie -fno-exceptions -fno-rtti
+i686-elf-g++ -ffreestanding -m32 -c ./kernel/pic.cpp -o ./build/pic.o -O0 -fno-pie -fno-exceptions -fno-rtti
+i686-elf-g++ -ffreestanding -m32 -c ./kernel/idt.cpp -o ./build/idt.o -O0 -fno-pie -fno-exceptions -fno-rtti
+i686-elf-g++ -ffreestanding -m32 -c ./kernel/isr.cpp -o ./build/isr.o -O0 -fno-pie -fno-exceptions -fno-rtti
+i686-elf-g++ -ffreestanding -m32 -c ./kernel/pit.cpp -o ./build/pit.o -O0 -fno-pie -fno-exceptions -fno-rtti
+
+i686-elf-ld -T ./kernel/linker.ld ./build/kernel.o ./build/pit.o ./build/isr.o ./build/isr_.o ./build/idt.o ./build/vbe.o ./build/io.o ./build/pic.o -o ./build/kernel.elf
 
 i686-elf-objcopy -O binary ./build/kernel.elf ./build/kernel.bin
 
