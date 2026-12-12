@@ -13,23 +13,25 @@
 | 显存初始化 | ✅ | 只用 32bpp，参数从 BIOS 实测读取 |
 | 图元绘制 | ✅ | `pixel` / `hline` / `vline` / `rect_fill` / `clear` |
 | 双缓冲 | ✅ | 后台缓冲 3~6MB，`flush()` 整块拷贝到显存 |
-| 计时器 / 中断 | 🚧 | 重写中，`pit.cpp` 只保留设频率 |
-
+| 计时器 / 中断 | ✅ | 已实现，`pit.cpp` 已完善 |
+ 🚧
 ## 目录结构
 
 ```
 .
 ├── bootloader/
-│   ├── boot1.asm         # MBR，读 boot2 后跳转
-│   └── boot2.asm         # 设 VBE 模式、读内核、进保护模式
+│   ├── boot1.asm                   # MBR，读 boot2 后跳转
+│   └── boot2.asm                   # 设 VBE 模式、读内核、进保护模式
 ├── kernel/
-│   ├── linker.ld         # 内核链接脚本，起始 0x20000
-│   ├── kernel.cpp        # kernel_main
-│   ├── vbe.hpp / vbe.cpp # 显示层：颜色、双缓冲、图元
-│   ├── io.hpp / io.cpp   # 端口读写
-│   ├── pic.hpp / pic.cpp # 8259A 重映射、mask、EOI
-│   └── pit.hpp / pit.cpp # PIT 通道 0 设频率
-└── build.sh              # 构建脚本
+│   ├── linker.ld                   # 内核链接脚本，起始 0x20000
+│   ├── kernel.cpp                  # kernel_main
+│   ├── vbe.hpp / vbe.cpp           # 显示层：颜色、双缓冲、图元
+│   ├── io.hpp / io.cpp             # 端口读写
+│   ├── pic.hpp / pic.cpp           # 8259A 重映射、mask、EOI
+│   ├── pit.hpp / pit.cpp           # PIT 通道 0 设频率
+|   ├── idt.hpp / idt.cpp           # 中断
+|   └── isr.asm / isr.hpp / isr.cpp # 中断
+└── build.sh                        # 构建脚本
 ```
 
 ## 关键约定
@@ -83,6 +85,7 @@
 
 - **全屏重画时会撕裂** —— `flush()` 拷贝 3MB 期间显示器正在扫描。渐变画面尤其明显。
   可能的解法：vsync（轮询 `0x3DA`）、限制频率与显示器对齐、只刷脏区域。
+  -***正在决策***
 
 ## 许可
 
