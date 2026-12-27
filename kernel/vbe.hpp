@@ -4,7 +4,7 @@
 #define SCREEN_WIDTH 1024
 #define SCREEN_HEIGHT 768
 
-#define M_BUFFER_ADDR 0x300000  //3~6MB全用了！！！！！！！！
+#define M_BUFFER_ADDR 0x700000  //7-10MB使用
 #define M_BUFFER_SIZE (SCREEN_WIDTH * SCREEN_HEIGHT * 4u)
 
 #define RGB(r , g , b) ((0u) | ((r) << 16) | ((g) << 8) | (b))
@@ -20,10 +20,25 @@
 #define COLOR_BLACK  RGB(0 , 0 , 0)
 #define COLOR_WHITE  RGB(255 , 255 , 255)
 
+#define TEXT_X (SCREEN_WIDTH / 8)           //128列
+#define TEXT_Y (SCREEN_HEIGHT / 16)         //48行
+
 typedef unsigned char  uint8_t;
 typedef unsigned short uint16_t;
 typedef unsigned int   uint32_t;
-typedef unsigned long long uint64_t;
+
+struct text
+{
+    char c;       //字符（'\0'表示为空）
+    uint32_t fg;  //前景色
+    uint32_t bg;  //后景色
+};
+
+struct pos
+{
+    int x;
+    int y;
+};
 
 namespace vbe
 {
@@ -41,6 +56,16 @@ namespace vbe
         void rect_fill(int x , int y , int w , int h , uint32_t color);
 
         void clear(uint32_t color);
+
+        namespace text
+        {
+            void __char__(int x , int y , char c , uint32_t fg , uint32_t bg);
+            //void __string__(int x , int y , const char* s , uint32_t fg , uint32_t bg);
+            //void __clear__();
+
+            void __flush__();
+            
+        }
     }
 
     extern bool vbe_init;

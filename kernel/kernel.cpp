@@ -20,15 +20,14 @@ extern "C" void kernel_main()
     }
 
     vbe::init();
-    vbe::draw::clear(COLOR_DGRAY);
-    vbe::draw::rect_fill(0, 0, 100, 100, COLOR_RED);
+    vbe::draw::clear(COLOR_BLACK);
     vbe::flush();
 
     idt::init();
     pic::remap(0x20, 0x28);
     pic::unmask(0);
     isr::init();
-    pit::init(30);
+    pit::init(60);
     isr::add_handler(0, pit::on_irq);
 
     asm volatile("sti");
@@ -43,17 +42,25 @@ extern "C" void kernel_main()
         {
             last = now;
 
-            for (int y = 0; y < SCREEN_HEIGHT; y++)  //渐变
-            {
-                uint32_t r = (y * 255 / SCREEN_HEIGHT + now) & 0xFF;
-                uint32_t g = ((y * 2) + (now / 2)) & 0xFF;
-                uint32_t b = 255 - ((y + (now / 2)) & 0xFF);
-                vbe::draw::hline(0, y, SCREEN_WIDTH, RGB(r, g, b));
-            }
+            vbe::draw::text::__char__(0 , 0 , 'H' , COLOR_WHITE , COLOR_BLACK);
+
+            vbe::draw::text::__flush__();
+
             vbe::wait_vsync();
             vbe::flush();
         }
 
         asm volatile("hlt");
     }
+}
+
+static void debug_vbe(uint32_t now)
+{
+    for (int y = 0; y < SCREEN_HEIGHT; y++)  //渐变
+            {
+                uint32_t r = (y * 255 / SCREEN_HEIGHT + now) & 0xFF;
+                uint32_t g = ((y * 2) + (now / 2)) & 0xFF;
+                uint32_t b = 255 - ((y + (now / 2)) & 0xFF);
+                vbe::draw::hline(0, y, SCREEN_WIDTH, RGB(r, g, b));
+            }
 }
