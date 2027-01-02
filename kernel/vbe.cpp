@@ -1,6 +1,7 @@
 #include "vbe.hpp"
 #include "io.hpp"
 #include "font.hpp"
+#include "dirty.hpp"
 
 static uint32_t* buffer = nullptr;  // 显存起始（32bpp：一个 uint32_t 一个像素）
 static uint32_t  pitch  = 0;        // 每行字节数
@@ -15,10 +16,8 @@ static bool g_text_full = false;                //全屏重绘
 // AVX 是否可用（在 init 里查一次并缓存）
 static bool g_has_avx = false;
 
+static void m_flush_rect(uint32_t x , uint32_t y , uint32_t w , uint32_t h);
 // 检查 CPU 是否支持 AVX。
-// 注意：光有 CPU 硬件支持还不够，操作系统必须已经设置
-// CR4.OSXSAVE 并让 XCR0 的 bit1/bit2 处于开启状态，
-// 否则执行 vmovdqa（YMM）会 #UD。
 static bool has_avx()
 {
     uint32_t eax, ebx, ecx, edx;
@@ -80,20 +79,13 @@ void vbe::init()
     vbe::vbe_init = true;
 }
 
+bool vbe::avx_available()
+{
+    return g_has_avx;
+}
+
 void vbe::draw::pixel(int x , int y , uint32_t color)  //画单个像素
 {
-    if (vbe::vbe_init == false)
-    {
-        return;
-    }
-
-    if (x < 0 || x >= SCREEN_WIDTH || y < 0 || y >= SCREEN_HEIGHT)
-    {
-        return;
-    }
-
-    // 后台缓冲是普通内存，按 SCREEN_WIDTH 紧凑排列，没有行尾 padding。
-    // 不要用 pitch/4：那是显存的步长，两者不等时会错位。
     m_buffer[(uint32_t)y * SCREEN_WIDTH + (uint32_t)x] = color;
 }
 
@@ -105,7 +97,7 @@ static inline void cp(uint32_t* dst, const uint32_t* src, uint32_t count)
     asm volatile(
         "1:\n"
         "movdqa (%1), %%xmm0\n"
-        "movdqa %%xmm0, (%0)\n"
+        "movntdq %%xmm0, (%0)\n"
         "add $16, %1\n"
         "add $16, %0\n"
         "dec %2\n"
@@ -133,7 +125,7 @@ static inline void cp_avx(uint32_t* dst, const uint32_t* src, uint32_t count)
     asm volatile(
         "1:\n"
         "vmovdqa (%1), %%ymm0\n"
-        "vmovdqa %%ymm0, (%0)\n"
+        "vmovntdq %%ymm0, (%0)\n"
         "add $32, %1\n"
         "add $32, %0\n"
         "dec %2\n"
@@ -160,6 +152,8 @@ static inline void cp_avx(uint32_t* dst, const uint32_t* src, uint32_t count)
     // AVX 要求退出前清一下 ymm 状态（避免与旧版 SSE 混用时变慢，
     // 也让 YMM 寄存器回到"未初始化"状态）
     asm volatile("vzeroupper" : : : "memory");
+
+    asm volatile("sfence" : : : "memory");
 }
 
 // 决定用哪个拷贝函数：有 AVX 走 YMM，否则回退 SSE2
@@ -182,20 +176,8 @@ void vbe::flush()
         return;
     }
 
-    uint32_t stride = pitch / 4;
-
-    if (stride == (uint32_t)SCREEN_WIDTH)
-    {
-        cp_dispatch(buffer, m_buffer, (uint32_t)SCREEN_WIDTH * SCREEN_HEIGHT);
-    }
-    else
-    {
-        // pitch 带行尾 padding，只能逐行拷
-        for (int y = 0 ; y < SCREEN_HEIGHT ; y++)
-        {
-            cp_dispatch(buffer + y * stride, m_buffer + y * SCREEN_WIDTH, SCREEN_WIDTH);
-        }
-    }
+    dirty::each(m_flush_rect);
+    dirty::clear();
 }
 
 void vbe::draw::hline(int x , int y , int w , uint32_t color)  //画横向横线，@x @y坐标,@w长度
@@ -247,6 +229,8 @@ void vbe::draw::hline(int x , int y , int w , uint32_t color)  //画横向横线
                  : "+D"(dst), "+c"(count)
                  : "a"(color)
                  : "memory");  //写入
+
+    dirty::mark(x0, y, count, 1);   // 这一段横线要重刷
 }
 
 void vbe::draw::vline(int x , int y , int w , uint32_t color)
@@ -293,6 +277,8 @@ void vbe::draw::vline(int x , int y , int w , uint32_t color)
     {
         m_buffer[i * SCREEN_WIDTH + x] = color;
     }
+
+    dirty::mark(x, y0, 1, y1 - y0);   // 这一条竖线要重刷
 }
 
 void vbe::draw::rect_fill(int x , int y , int w , int h , uint32_t color)  //画实心矩形,@x @y初始位置，@w @h宽和高
@@ -340,6 +326,8 @@ void vbe::draw::clear(uint32_t color)
                  : "+D"(dst), "+c"(count)
                  : "a"(color)
                  : "memory");
+
+    dirty::mark_all();   // 全屏都变了
 }
 
 void vbe::wait_vsync()
@@ -376,6 +364,9 @@ void vbe::draw::text::__char__(int x , int y , char c , uint32_t fg , uint32_t b
     {
         g_text_full = true;           //标记全屏重绘
     }
+
+    // 这个格子（8x16 像素）的像素要重刷
+    dirty::mark(x * 8, y * 16, 8, 16);
 }
 
 static void draw_cell(int x , int y)    //画一个格子（x 列、y 行）
@@ -385,6 +376,12 @@ static void draw_cell(int x , int y)    //画一个格子（x 列、y 行）
 
     // 数组是 g_cells[行][列]，所以这里是 [y][x]
     text cell = g_cells[y][x];
+
+    if (cell.c == 0)   //空格特判
+    {
+        vbe::draw::rect_fill(x1, y1, 8, 16, cell.bg);
+        return;
+    }
 
     int idx = (unsigned char)cell.c - 0x20;
     if (idx < 0 || idx >= 95)
@@ -434,17 +431,117 @@ void vbe::draw::text::__flush__()
     }
 
     g_changed_count = 0;  //清零
+}
 
-    /*uint32_t __temp__g = pitch / 4;
-    if (__temp__g == (uint32_t)SCREEN_WIDTH)
+void vbe::draw::text::__string__(int x , int y , const char* s , uint32_t fg , uint32_t bg)   //fg前景色，bg后景色
+{
+    int x_ = x;
+    int y_ = y;
+
+    while (*s)
     {
-        cp_dispatch(buffer , m_buffer , SCREEN_HEIGHT * SCREEN_WIDTH);
-    }
-    else
-    {
-        for (int __temp__h = 0 ; __temp__h < SCREEN_HEIGHT ; __temp__h++)
+        if (*s == '\n')      //换行
         {
-            cp_dispatch(buffer + __temp__h * __temp__g , m_buffer + __temp__h * SCREEN_WIDTH , SCREEN_WIDTH);
+            x_ = x;
+            y_++;
+            s++;
+            continue;
         }
-    }*/
+
+        if (x_ >= TEXT_X)    //自动换行
+        {
+            x_ = x;
+            y_++;
+        }
+
+        if (y_ >= TEXT_Y)
+        {
+            break;
+            //TODO:暂时用停止代替
+        }
+
+        __char__(x_ , y_ , *s , fg , bg);
+        x_++;
+        s++;
+    }
+}
+
+void vbe::draw::text::__clear__()    //清除字符缓冲区
+{
+    for (int y = 0 ; y < TEXT_Y ; y++)
+    {
+        for (int x = 0 ; x < TEXT_X ; x++)
+        {
+            g_cells[y][x].c = 0;
+        }
+    }
+
+    g_text_full = true;
+    dirty::mark_all();   // 文字网格全清 → 整屏都要重刷
+}
+
+void vbe::draw::rect(int x , int y , int w , int h , uint32_t color)    //画空心矩形。x,y左上角坐标，w,h宽高
+{
+    if (w <= 0 || h <= 0)
+    {
+        return;
+    }
+
+    //上下两条直线
+    hline(x , y , w , color);
+    hline(x , y + h - 1 , w , color);
+
+    if (h > 2)
+    {
+        //左右两直线
+        vline(x , y + 1 , h - 2 , color);
+        vline(x + w - 1 , y + 1 , h - 2 , color);
+
+    }
+}
+
+void vbe::flush_rect(uint32_t x , uint32_t y , uint32_t w , uint32_t h)    //把一块矩形的缓冲区拷贝入显存
+{
+    if (vbe_init != true)
+    {
+        return;
+    }
+
+    if (w <= 0 || h <= 0)
+    {
+        return;
+    }
+
+    if (x < 0)    //裁剪
+    {
+        w += x; x = 0;
+    }
+    if (y < 0)
+    {
+        h += y; y = 0;
+    }
+    if (x + w > SCREEN_WIDTH)
+    {
+        w = SCREEN_WIDTH  - x;
+    }
+    if (y + h > SCREEN_HEIGHT)
+    {
+        h = SCREEN_HEIGHT - y;
+    }
+    if (w <= 0 || h <= 0)
+    {
+        return;
+    }
+
+    uint32_t _ = pitch / 4;
+    
+    for (uint32_t row = y ; row < y + h ; row++)
+    {
+        cp_dispatch(buffer + row * _ + x , m_buffer + row * SCREEN_WIDTH + x , w);
+    }
+}
+
+static void m_flush_rect(uint32_t x , uint32_t y , uint32_t w , uint32_t h)    //给dirty::each用的回调
+{
+    vbe::flush_rect(x , y , w , h);
 }

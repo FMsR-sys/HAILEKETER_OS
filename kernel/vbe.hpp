@@ -44,6 +44,7 @@ namespace vbe
 {
     void init();
     void flush();  //后台缓冲复制到显存，刷新
+    void flush_rect(uint32_t x , uint32_t y , uint32_t w , uint32_t h);
     void wait_vsync();
 
     namespace draw
@@ -54,21 +55,24 @@ namespace vbe
         void vline(int x , int y , int w , uint32_t color);
 
         void rect_fill(int x , int y , int w , int h , uint32_t color);
+        void rect(int x , int y , int w , int h , uint32_t color);
 
         void clear(uint32_t color);
 
         namespace text
         {
             void __char__(int x , int y , char c , uint32_t fg , uint32_t bg);
-            //void __string__(int x , int y , const char* s , uint32_t fg , uint32_t bg);
-            //void __clear__();
+            void __string__(int x , int y , const char* s , uint32_t fg , uint32_t bg);
+            void __clear__();
 
             void __flush__();
-            
         }
     }
 
     extern bool vbe_init;
+
+    // 是否支持 AVX（init 时探测并缓存）
+    bool avx_available();
 }
 
 #endif
